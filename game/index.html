@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Кот-программист</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--tx:#1d2433;--mu:#5b6578;--ac:#2f6fed;--acx:#fff;--ok:#1f9d55;--bad:#d93a3a;--cell:#eaf0ff;--wall:#c3c9d6;--bd:#d5dbe8;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151c;--card:#1c2130;--tx:#e8ecf5;--mu:#9aa5bb;--ac:#6d9bff;--acx:#101828;--ok:#4cd68a;--bad:#ff7a7a;--cell:#263050;--wall:#4a5268;--bd:#323a52}}
+:root[data-theme="dark"]{--bg:#12151c;--card:#1c2130;--tx:#e8ecf5;--mu:#9aa5bb;--ac:#6d9bff;--acx:#101828;--ok:#4cd68a;--bad:#ff7a7a;--cell:#263050;--wall:#4a5268;--bd:#323a52}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;line-height:1.4}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:0 0 8px}
+#hud{display:flex;justify-content:space-between;background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:8px 12px;font-weight:600;margin-bottom:8px}
+#goal{color:var(--mu);margin:8px 0}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:12px}
+.c{aspect-ratio:1;background:var(--cell);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:clamp(1.4rem,8vw,2.2rem)}
+.c.w{background:var(--wall)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+button{font:inherit;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+button.p{background:var(--ac);color:var(--acx);border-color:var(--ac);font-weight:700}
+button.on{outline:3px solid var(--ac)}
+button:disabled{opacity:.5;cursor:default}
+#prog{min-height:52px;background:var(--card);border:2px dashed var(--bd);border-radius:12px;padding:6px;display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+#prog button{min-height:38px;padding:6px 10px;background:var(--cell)}
+#prog i{color:var(--mu);font-style:normal;padding:8px}
+#msg{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;min-height:24px}
+#msg.ok{border-color:var(--ok)}#msg.bad{border-color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<h1>🐱 Кот-программист</h1>
+<div id="hud"><span id="hl"></span><span id="hh"></span><span id="hs"></span></div>
+<div id="goal"></div>
+<div id="grid" aria-label="Игровое поле"></div>
+<div class="row" id="dirs">
+<button data-d="U" aria-label="Вверх">⬆</button><button data-d="D" aria-label="Вниз">⬇</button>
+<button data-d="L" aria-label="Влево">⬅</button><button data-d="R" aria-label="Вправо">➡</button>
+</div>
+<div class="row"><span>Повторить:</span><span id="reps" class="row" style="margin:0"></span></div>
+<div id="prog" aria-label="Твоя программа"></div>
+<div class="row"><button class="p" id="run">▶ Запустить</button><button id="clr">Очистить</button></div>
+<div id="msg" role="status"></div>
+</main>
+<script>
+const L=[
+{s:[0,0],g:[2,2],w:[],par:2,t:"Приведи кота к рыбке: собери программу из блоков и нажми «Запустить»."},
+{s:[0,4],g:[4,0],w:[[0,2],[1,2],[2,2]],par:2,t:"Камни мешают идти напрямик. Найди обход!"},
+{s:[0,0],g:[4,4],w:[[1,0],[1,1],[1,2],[1,3]],par:2,t:"Блок повтора (×) делает программу короче. Попробуй!"},
+{s:[0,0],g:[4,4],w:[[1,1],[2,1],[3,1],[1,3],[2,3],[3,3]],par:5,t:"Змейка! Спланируй маршрут заранее."}];
+const D={U:[0,-1],D:[0,1],L:[-1,0],R:[1,0]},A={U:"⬆",D:"⬇",L:"⬅",R:"➡"};
+let lv=0,lives=5,score=0,prog=[],rep=1,busy=false,pos=[0,0];
+const $=id=>document.getElementById(id),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+function msg(h,c){const m=$("msg");m.innerHTML=h;m.className=c||""}
+function hud(){$("hl").textContent="Уровень "+(lv+1)+"/"+L.length;$("hh").textContent="❤".repeat(lives)||"—";$("hs").textContent="⭐ "+score}
+function draw(){
+  const l=L[lv];let h="";
+  for(let y=0;y<5;y++)for(let x=0;x<5;x++){
+    const p=[x,y],w=l.w.some(q=>same(q,p));
+    h+='<div class="c'+(w?" w":"")+'">'+(same(p,pos)?"🐱":same(p,l.g)?"🐟":w?"🪨":"")+"</div>";
+  }
+  $("grid").innerHTML=h;
+}
+function showProg(){
+  $("prog").innerHTML=prog.length?prog.map((b,i)=>'<button data-i="'+i+'" aria-label="Удалить блок">'+A[b.d]+(b.n>1?"×"+b.n:"")+"</button>").join(""):"<i>Нажимай стрелки, чтобы добавить блоки. Нажми на блок, чтобы удалить.</i>";
+}
+function setRep(n){rep=n;[...$("reps").children].forEach(b=>b.classList.toggle("on",+b.dataset.n===n))}
+function load(){
+  const l=L[lv];pos=[...l.s];prog=[];busy=false;$("goal").textContent=l.t;
+  $("run").disabled=false;hud();draw();showProg();setRep(1);msg("Блоков для 3 звёзд: не больше "+l.par+".");
+}
+async function run(){
+  if(busy||!prog.length)return;
+  busy=true;const l=L[lv];pos=[...l.s];draw();msg("");let crash="";
+  outer:for(const b of prog)for(let i=0;i<b.n;i++){
+    const n=[pos[0]+D[b.d][0],pos[1]+D[b.d][1]];
+    if(n[0]<0||n[1]<0||n[0]>4||n[1]>4){crash="Кот дошёл до края поля и не смог идти дальше.";break outer}
+    if(l.w.some(q=>same(q,n))){crash="Кот врезался в камень.";break outer}
+    pos=n;draw();await sleep(350);
+  }
+  if(!crash&&same(pos,l.g)){
+    const k=prog.length<=l.par?3:prog.length<=l.par+2?2:1;score+=k*100;hud();
+    let h="Ура, рыбка найдена! "+"⭐".repeat(k)+" (+"+k*100+")";
+    if(k<3)h+="<br>Для 3 звёзд хватит "+l.par+" блоков — попробуй блок повтора (×).";
+    h+='<br><button class="p" id="nx">'+(lv<L.length-1?"Дальше ▶":"Результат")+"</button>";
+    msg(h,"ok");$("nx").onclick=next;return;
+  }
+  lives--;hud();
+  if(lives<=0){over();return}
+  msg((crash||"Кот остановился в клетке: столбец "+(pos[0]+1)+", строка "+(pos[1]+1)+". Рыбка не здесь.")+" Потеряна жизнь. Найди ошибку в блоках и исправь программу.","bad");
+  await sleep(900);pos=[...l.s];draw();busy=false;
+}
+function next(){if(lv<L.length-1){lv++;load()}else over(true)}
+function over(win){
+  busy=true;$("run").disabled=true;
+  const b=score>=1000?"🥇 Золотой программист":score>=700?"🥈 Серебряный программист":"🥉 Бронзовый программист";
+  msg((win?"Все уровни пройдены! ":"Жизни закончились. ")+"Очки: "+score+" из "+L.length*300+".<br>"+(win?"Твой значок: "+b+"<br>":"")+'<button class="p" id="rs">Играть заново</button>',win?"ok":"bad");
+  $("rs").onclick=()=>{lv=0;lives=5;score=0;load()};
+}
+$("dirs").onclick=e=>{const d=e.target.closest("button")?.dataset.d;if(d&&!busy&&prog.length<12){prog.push({d,n:rep});showProg()}};
+$("prog").onclick=e=>{const i=e.target.closest("button")?.dataset.i;if(i!==undefined&&!busy){prog.splice(+i,1);showProg()}};
+$("reps").innerHTML=[1,2,3,4].map(n=>'<button data-n="'+n+'">×'+n+"</button>").join("");
+$("reps").onclick=e=>{const n=e.target.dataset.n;if(n)setRep(+n)};
+$("run").onclick=run;
+$("clr").onclick=()=>{if(!busy){prog=[];showProg()}};
+load();
+</script>
+</body>
+</html>
